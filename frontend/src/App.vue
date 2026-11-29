@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { api, ApiError, descargarCsv, guardarClave, leerClave, type Comparacion, type Decision, type ErrorBot,
-  type CuentaMEXC, type Estado, type Grafica, type Metricas, type Origen } from './api'
+  type CuentaMEXC, type Estado, type TelegramEstado, type Grafica, type Metricas, type Origen } from './api'
 import GraficaPrecio from './components/GraficaPrecio.vue'
 import PanelMetricas from './components/PanelMetricas.vue'
 import TablaComparacion from './components/TablaComparacion.vue'
 import TarjetaMEXC from './components/TarjetaMEXC.vue'
+import TarjetaTelegram from './components/TarjetaTelegram.vue'
 
 const clave = ref(leerClave())
 const claveInput = ref('')
@@ -17,11 +18,13 @@ const metricas = ref<Metricas | null>(null)
 const comparacion = ref<Comparacion | null>(null)
 const grafica = ref<Grafica | null>(null)
 const cuentaMexc = ref<CuentaMEXC | null>(null)
+const telegram = ref<TelegramEstado | null>(null)
 let timerMexc: number | undefined
 
 async function refrescarMexc() {
   if (!clave.value) return
   try { cuentaMexc.value = await api.mexc(clave.value) } catch { /* el aviso general ya muestra fallas del backend */ }
+  try { telegram.value = await api.telegram(clave.value) } catch { /* idem */ }
 }
 const aviso = ref('')
 const ocupado = ref(false)
@@ -144,7 +147,8 @@ onUnmounted(() => { window.clearInterval(timer); window.clearInterval(timerMexc)
             <span class="num">exp. {{ pct(estado.riesgo.exposicion_max, 0) }} · pérdida/día {{ pct(estado.riesgo.perdida_diaria_max, 0) }}</span></div>
         </section>
       </div>
-      <div class="grid"><TarjetaMEXC :c="cuentaMexc" :ultima-prueba="estado?.ultimo?.mexc_prueba" /></div>
+      <div class="grid"><TarjetaMEXC :c="cuentaMexc" :ultima-prueba="estado?.ultimo?.mexc_prueba" />
+        <TarjetaTelegram :t="telegram" :clave="clave" :ultimo-aviso="estado?.ultimo?.telegram" /></div>
 
       <div class="panel barra" style="margin-top:14px">
         <span>Ver evidencia de:</span>

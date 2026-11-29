@@ -24,6 +24,7 @@ from .llm import ClienteOllama, OllamaError
 from .mexc import ClienteMEXC
 from .mexc_cuenta import ClienteCuentaMEXC, CuentaError
 from .modelo import cargar_predictor
+from .telegram import ClienteTelegram, TelegramError
 
 Origen = Literal["vivo", "replay"]
 
@@ -31,9 +32,11 @@ Origen = Literal["vivo", "replay"]
 def construir_agente(cfg: Config) -> Agente:
     cuenta = (ClienteCuentaMEXC(cfg.mexc_url, cfg.mexc_api_key, cfg.mexc_api_secret)
               if cfg.mexc_api_key and cfg.mexc_api_secret else None)
+    telegram = (ClienteTelegram(cfg.telegram_token, cfg.telegram_chat_id)
+                if cfg.telegram_token and cfg.telegram_chat_id else None)
     return Agente(cfg, BD(cfg.db_path), ClienteMEXC(cfg.mexc_url),
                   ClienteOllama(cfg.ollama_url, cfg.ollama_modelo, cfg.ollama_timeout_s),
-                  cargar_predictor(cfg.modelo_path), cuenta=cuenta)
+                  cargar_predictor(cfg.modelo_path), cuenta=cuenta, telegram=telegram)
 
 
 def create_app(cfg: Config | None = None, agente: Agente | None = None) -> FastAPI:
@@ -95,6 +98,29 @@ def create_app(cfg: Config | None = None, agente: Agente | None = None) -> FastA
             return {"configurada": True, "conectada": False, "clave": c.clave_visible, "detalle": str(e)}
         return {"configurada": True, "conectada": True, "clave": c.clave_visible, **datos,
                 "detalle": "Conectada. Las órdenes se envían a /api/v3/order/test: MEXC las valida y no las ejecuta."}
+
+    @app.get("/api/telegram", dependencies=auth)
+    def telegram_estado():
+        """Si los avisos por Telegram están configurados. Nunca devuelve el token."""
+        t = agente.telegram
+        if t is None:
+            return {"configurado": False, "detalle": "Sin TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID en .env: no se mandan avisos."}
+        return {"configurado": True, "chat": t.chat_visible, "avisar_mantener": cfg.telegram_avisar_mantener,
+                "detalle": "Se manda un aviso cada vez que el agente decide COMPRAR o VENDER."}
+
+    @app.post("/api/telegram/prueba", dependencies=auth)
+    def telegram_prueba():
+        """Manda un mensaje de prueba para comprobar el token y el chat_id."""
+        t = agente.telegram
+        if t is None:
+            raise HTTPException(status_code=409, detail="Telegram no está configurado en .env.")
+        try:
+            t.enviar(f"✅ Bot de trading {cfg.simbolo} v{__version__}: avisos por Telegram conectados.\n"
+                     "Te escribiré cuando el agente recomiende COMPRAR o VENDER.")
+        except TelegramError as e:
+            agente.bd.error("telegram", e)
+            raise HTTPException(status_code=502, detail=str(e))
+        return {"enviado": True}
 
     @app.get("/api/decisiones", dependencies=auth)
     def decisiones(n: int = Query(30, ge=1, le=500), origen: Origen = "vivo"):

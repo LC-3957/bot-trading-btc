@@ -49,11 +49,15 @@ class Config:
     mexc_api_key: str = field(default_factory=lambda: os.getenv("MEXC_API_KEY", "").strip(), repr=False)
     mexc_api_secret: str = field(default_factory=lambda: os.getenv("MEXC_API_SECRET", "").strip(), repr=False)
     mexc_monto_prueba: float = field(default_factory=lambda: _f("MEXC_MONTO_PRUEBA_USDT", "0"))
+    telegram_token: str = field(default_factory=lambda: os.getenv("TELEGRAM_BOT_TOKEN", "").strip(), repr=False)
+    telegram_chat_id: str = field(default_factory=lambda: os.getenv("TELEGRAM_CHAT_ID", "").strip(), repr=False)
+    telegram_avisar_mantener: bool = field(default_factory=lambda: os.getenv("TELEGRAM_AVISAR_MANTENER", "0").strip() in ("1", "true", "si", "sí"))
+    telegram_capital_ref: float = field(default_factory=lambda: _f("TELEGRAM_CAPITAL_REF_USDT", "0"))
     db_path: str = field(default_factory=lambda: _ruta("DB_PATH", "data/bot_v2.sqlite"))
     modelo_path: str = field(default_factory=lambda: _ruta("MODELO_PATH", "models/modelo_mlp.json"))
 
     capital_inicial: float = field(default_factory=lambda: _f("CAPITAL_INICIAL", "50000"))
-    costo: float = field(default_factory=lambda: _f("COSTO", "0.0"))
+    costo: float = field(default_factory=lambda: _f("COSTO", "0.001"))
     deslizamiento: float = field(default_factory=lambda: _f("DESLIZAMIENTO", "0.0005"))
     exposicion_max: float = field(default_factory=lambda: _f("EXPOSICION_MAX", "1.0"))
     perdida_diaria_max: float = field(default_factory=lambda: _f("PERDIDA_DIARIA_MAX", "0.05"))
@@ -81,3 +85,8 @@ class Config:
 
 def cargar() -> Config:
     return Config().validar()
+
+
+def cargar_sin_validar() -> Config:
+    """Para herramientas auxiliares (p. ej. obtener el chat_id) que no arrancan el agente."""
+    return Config()

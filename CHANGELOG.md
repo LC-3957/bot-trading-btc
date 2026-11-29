@@ -2,6 +2,14 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado semántico.
 
+## [0.4.0] - 2026-11-26
+### Agregado
+- Avisos por Telegram (`app/telegram.py`): cuando el agente decide COMPRAR o VENDER en vivo, manda un mensaje con la acción, el monto a invertir en USDT, la cantidad de BTC, el precio, el pronóstico del MLP y la justificación del LLM.
+- Opcional: `TELEGRAM_CAPITAL_REF_USDT` escala el monto a tu capital real y `TELEGRAM_AVISAR_MANTENER=1` manda también el resumen de los días sin operación.
+- `python -m app.telegram` imprime tu `TELEGRAM_CHAT_ID` después de escribirle a tu bot.
+- Endpoints `GET /api/telegram` (estado, chat enmascarado) y `POST /api/telegram/prueba`, y tarjeta "Avisos por Telegram" en el panel con botón de prueba.
+- 12 pruebas nuevas (59 en total): contenido del mensaje, fallas de Telegram que no rompen el ciclo, replay sin avisos y token fuera del LLM y del panel.
+
 ## [0.3.0] - 2026-11-24
 ### Corregido
 - Las peticiones firmadas usan la hora del servidor de MEXC (`/api/v3/time`): si el reloj de la compu está desfasado ya no aparece el error de `recvWindow`. Se reintenta una vez si la red falla.

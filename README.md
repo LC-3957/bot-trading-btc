@@ -1,8 +1,7 @@
 # Bot de trading BTC/USDT con LLM local
 
-![versión](https://img.shields.io/badge/versión-0.3.0-blue) ![modo](https://img.shields.io/badge/modo-Paper-orange) ![licencia](https://img.shields.io/badge/licencia-MIT-green)
-<!-- Cuando subas el repo, cambia TU_USUARIO/TU_REPO para ver el estado de las pruebas: -->
-<!-- ![CI](https://github.com/TU_USUARIO/TU_REPO/actions/workflows/ci.yml/badge.svg) -->
+![versión](https://img.shields.io/badge/versión-0.4.0-blue) ![modo](https://img.shields.io/badge/modo-Paper-orange) ![licencia](https://img.shields.io/badge/licencia-MIT-green)
+![CI](https://github.com/LC-3957/bot-trading-btc/actions/workflows/ci.yml/badge.svg)
 
 Agente académico que cada día lee la vela cerrada de **BTC/USDT en MEXC**, calcula un pronóstico con una red neuronal (MLP) y le pide a un **LLM que corre en la propia computadora (Ollama)** una propuesta de compra, venta o mantener. La propuesta se valida, pasa por controles de riesgo fijos y se ejecuta en un **simulador Paper** (sin dinero real).
 
@@ -14,7 +13,7 @@ Proyecto final de la práctica de Deep Learning para Finanzas (Prof. Rubén Migu
 
 ## Versión
 
-**v0.3.0** (24 de noviembre de 2026). Ver [CHANGELOG.md](CHANGELOG.md).
+**v0.4.0** (26 de noviembre de 2026): avisos de compra y venta por Telegram. Ver [CHANGELOG.md](CHANGELOG.md).
 
 ## Ejecución rápida (Windows)
 
@@ -68,6 +67,25 @@ flowchart LR
 6. Se aplican los controles de riesgo. El LLM no puede modificarlos.
 7. Se ejecuta en Paper al precio de apertura de la vela siguiente, con deslizamiento.
 8. Se guarda todo en SQLite con su origen (`vivo` o `replay`) y se muestra en la interfaz.
+
+## Avisos por Telegram (v0.4)
+
+Cuando el agente decide **COMPRAR** o **VENDER** con una vela en vivo, te manda un mensaje por Telegram con:
+- la recomendación (comprar o vender),
+- el **monto a invertir** en USDT y la **cantidad de BTC**, al precio de ejecución,
+- el pronóstico del MLP para el día siguiente y la justificación del LLM,
+- el patrimonio simulado.
+
+Si pones `TELEGRAM_CAPITAL_REF_USDT` (por ejemplo `1000`), el aviso también dice cuánto invertir con ese capital, en la misma proporción que usa el bot. Los ciclos de replay no mandan avisos.
+
+**Configurarlo (5 minutos):**
+1. En Telegram abre **@BotFather**, manda `/newbot`, elige un nombre y copia el **token**.
+2. Pégalo en `.env` como `TELEGRAM_BOT_TOKEN=...`.
+3. Abre tu bot nuevo en Telegram y escríbele `hola`.
+4. Corre `python -m app.telegram` desde `backend/`: imprime tu `TELEGRAM_CHAT_ID`. Pégalo en `.env`.
+5. Reinicia el backend y presiona **Enviar mensaje de prueba** en la tarjeta "Avisos por Telegram" del panel.
+
+El token vive solo en `.env`. No llega al LLM ni a la base de datos, y el panel solo muestra el chat enmascarado. Si Telegram no responde, el error queda en la tabla de errores y el ciclo sigue igual.
 
 ## Conexión con la cuenta de MEXC (v0.3)
 
@@ -143,6 +161,7 @@ En cada `push`, GitHub Actions corre las pruebas del backend y compila la interf
 - **Solo LLM local.** El backend no arranca si `OLLAMA_URL` no apunta a `localhost` o `127.0.0.1`.
 - **Sin órdenes reales.** Con claves de MEXC solo se leen saldos y se validan órdenes en `/api/v3/order/test`. `MODO` distinto de `PAPER` detiene el arranque.
 - **Secretos fuera del repositorio.** `BOT_API_KEY` vive solo en `.env`, que está en `.gitignore`. La interfaz pide la clave al entrar y la guarda únicamente en la pestaña abierta.
+- **Token de Telegram protegido.** `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` viven solo en `.env`; no llegan al LLM, al navegador ni a la base de datos (verificado con pruebas).
 - **API protegida.** Todas las rutas, salvo `/api/salud`, exigen el encabezado `X-API-Key`. El backend escucha solo en `127.0.0.1`.
 
 ## Controles de riesgo (en `.env`)
@@ -208,6 +227,9 @@ Documentación interactiva en `http://127.0.0.1:8000/docs`.
 | POST | `/api/control/{iniciar\|pausar\|detener}` | Control del bot |
 | POST | `/api/ciclo` | Revisa la vela ahora |
 | GET | `/api/llm` | Versión de Ollama y disponibilidad del modelo |
+| GET | `/api/mexc` | Conexión con la cuenta spot de MEXC (clave enmascarada) |
+| GET | `/api/telegram` | Estado de los avisos por Telegram (chat enmascarado) |
+| POST | `/api/telegram/prueba` | Manda un mensaje de prueba a Telegram |
 | GET | `/api/metricas?origen=` | Ciclos, latencia, rechazos, operaciones y errores |
 | GET | `/api/comparacion?origen=` | Comprar y mantener vs. modelo sin LLM vs. agente |
 | GET | `/api/grafica?origen=` | Velas y órdenes para la gráfica |
@@ -221,7 +243,7 @@ cd backend
 python -m pytest -q
 ```
 
-Son 47 pruebas. Entre ellas están los 9 errores provocados que pide el protocolo:
+Son 59 pruebas. Entre ellas están los 9 errores provocados que pide el protocolo:
 - API de MEXC sin respuesta o con límite de solicitudes
 - Dato atrasado
 - Ollama detenido
@@ -253,6 +275,7 @@ Para provocar los errores contra MEXC y Ollama reales y guardar la evidencia: `p
 │   │   ├── evidencia.py    # corre toda la evidencia en orden
 │   │   ├── mexc.py         # datos públicos de MEXC
 │   │   ├── mexc_cuenta.py  # cuenta spot: saldo y órdenes de prueba firmadas
+│   │   ├── telegram.py     # avisos de compra y venta por Telegram (y ayuda para obtener el chat_id)
 │   │   ├── modelo.py       # variables y MLP (NumPy)
 │   │   ├── llm.py          # Ollama local + validación de la propuesta
 │   │   ├── paper.py        # simulador Paper y riesgo

@@ -23,11 +23,12 @@ ESTADOS = ("DETENIDO", "CORRIENDO", "PAUSADO")
 
 class Agente:
     def __init__(self, cfg, bd: BD, mercado: ClienteMEXC, llm: ClienteOllama, predictor: Predictor,
-                 reloj_ms: Callable[[], int] = lambda: int(time.time() * 1000), origen: str = "vivo", cuenta=None):
+                 reloj_ms: Callable[[], int] = lambda: int(time.time() * 1000), origen: str = "vivo", cuenta=None, telegram=None):
         self.cfg, self.bd, self.mercado, self.llm, self.predictor = cfg, bd, mercado, llm, predictor
         self.reloj_ms = reloj_ms
         self.origen = origen                                 # "vivo" o "replay": separa la evidencia en la BD
         self.cuenta = cuenta                                 # ClienteCuentaMEXC opcional (órdenes de prueba en MEXC)
+        self.telegram = telegram                             # ClienteTelegram opcional (avisos de compra/venta)
         self.estado = "DETENIDO"
         self._hilo: threading.Thread | None = None
         self._parar = threading.Event()
@@ -143,6 +144,7 @@ class Agente:
             self.bd.error("duplicado", f"Decisión para {fecha} ya existía; no se ejecuta otra vez", self.origen)
             return {"resultado": "vela ya procesada", "fecha_vela": fecha}
 
+        efectivo_antes = self.cartera.efectivo
         self.cartera = c
         if res.accion_final in ("COMPRAR", "VENDER"):
             oid = self.bd.guardar_orden(did, fecha, res.accion_final, res.precio, res.cantidad, res.costo, self.origen)
@@ -150,9 +152,10 @@ class Agente:
                 prueba_mexc = self._probar_en_mexc(oid, res)
         self.bd.guardar_estado(f"cartera_{self.origen}", self.cartera.dict())
         self.bd.guardar_patrimonio(fecha, c.efectivo, c.cantidad, precio_exec, self.origen)
+        aviso = self._avisar(fecha, res, pron, just, precio_exec, efectivo_antes) if self.origen == "vivo" else None
         self.ultimo = dict(creado=ahora(), fecha_vela=fecha, precio_ejecucion=precio_exec, contexto=contexto,
                            propuesta=propuesta, justificacion=just, latencia_s=lat, accion_final=res.accion_final,
-                           aprobada=res.aprobada, motivo=res.motivo, mexc_prueba=prueba_mexc)
+                           aprobada=res.aprobada, motivo=res.motivo, mexc_prueba=prueba_mexc, telegram=aviso)
         return {"resultado": "decision registrada", **self.ultimo}
 
     def _probar_en_mexc(self, orden_id: int, res: Resultado) -> str:
@@ -168,6 +171,27 @@ class Agente:
             self.bd.error("mexc_prueba", e, self.origen)
         self.bd.marcar_prueba_mexc(orden_id, texto)
         return texto
+
+    def _avisar(self, fecha: str, res: Resultado, pron: float, just: str | None, precio_exec: float,
+                efectivo_antes: float) -> str | None:
+        """Manda el aviso por Telegram. Nunca interrumpe el ciclo: si falla, solo se registra."""
+        if self.telegram is None:
+            return None
+        from .telegram import TelegramError, mensaje_mantener, mensaje_operacion
+        if res.accion_final in ("COMPRAR", "VENDER"):
+            texto = mensaje_operacion(self.cfg.simbolo, fecha, res.accion_final, res.precio, res.cantidad, pron, just,
+                                      self.cartera.patrimonio(precio_exec), self.cfg.capital_inicial, efectivo_antes,
+                                      self.cfg.telegram_capital_ref)
+        elif self.cfg.telegram_avisar_mantener:
+            texto = mensaje_mantener(self.cfg.simbolo, fecha, pron, res.motivo if not res.aprobada else (just or res.motivo))
+        else:
+            return None
+        try:
+            self.telegram.enviar(texto)
+            return "enviado"
+        except TelegramError as e:
+            self.bd.error("telegram", e, self.origen)
+            return f"no enviado: {e}"
 
     # ---------- lectura ----------
     def resumen(self) -> dict:

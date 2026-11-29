@@ -6,6 +6,7 @@ export interface Ultimo {
   creado: string; fecha_vela: string; precio_ejecucion: number
   contexto: { pronostico: number; dist_sma20: number; vol20: number; rend_ultimo: number; cierre: number }
   propuesta: string | null; justificacion: string | null; latencia_s: number | null; mexc_prueba?: string | null
+  telegram?: string | null
   accion_final: string; aprobada: boolean; motivo: string
 }
 export interface Estado {
@@ -41,6 +42,8 @@ export interface CuentaMEXC {
   configurada: boolean; conectada: boolean; clave?: string; detalle: string
   puede_operar?: boolean; permisos?: string[]; saldos?: { activo: string; libre: number; bloqueado: number }[]
 }
+
+export interface TelegramEstado { configurado: boolean; chat?: string; avisar_mantener?: boolean; detalle: string }
 
 const CLAVE = 'bot_api_key'
 
@@ -85,6 +88,8 @@ export const api = {
   metricas: (k: string, o: Origen) => pedir<Metricas>(`/metricas?origen=${o}`, k),
   comparacion: (k: string, o: Origen) => pedir<Comparacion>(`/comparacion?origen=${o}`, k),
   mexc: (k: string) => pedir<CuentaMEXC>('/mexc', k),
+  telegram: (k: string) => pedir<TelegramEstado>('/telegram', k),
+  telegramPrueba: (k: string) => pedir<{ enviado: boolean }>('/telegram/prueba', k, 'POST'),
   grafica: (k: string, o: Origen) => pedir<Grafica>(`/grafica?origen=${o}&n=120`, k),
   control: (k: string, accion: 'iniciar' | 'pausar' | 'detener') => pedir<{ estado: string }>(`/control/${accion}`, k, 'POST'),
   ciclo: (k: string) => pedir<Record<string, unknown>>('/ciclo', k, 'POST'),

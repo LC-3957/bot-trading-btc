@@ -36,7 +36,7 @@ def evaluar(cierres: list[float], fechas: list[str], predictor) -> dict:
 def a_markdown(r: dict, simbolo: str) -> str:
     mejora = 1 - r["rmse_modelo"] / r["rmse_cero"]
     veredicto = ("El MLP mejora al pronóstico cero con datos de MEXC." if mejora > 0
-                 else "El MLP NO mejora al pronóstico cero con datos de MEXC: sus pronósticos deben tomarse con cautela.")
+                 else "El MLP NO mejora al pronóstico cero con datos de MEXC: sus pronósticos deben tomarse con cautela")
     d = "—" if r["direccional"] is None else f"{r['direccional']:.1%}"
     return (f"# Validación del modelo con datos de MEXC ({simbolo})\n\n"
             f"- Modelo: {r['modelo']}\n- Periodo evaluado: {r['desde']} a {r['hasta']} ({r['n']} pronósticos diarios)\n\n"
