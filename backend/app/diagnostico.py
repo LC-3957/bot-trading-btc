@@ -90,13 +90,15 @@ def probar_llm(cfg, llm: ClienteOllama) -> dict:
         res["Versión de Ollama"] = f"sin respuesta: {e}"
         return res
     contexto = dict(simbolo=cfg.simbolo, fecha_vela=FECHA_PRUEBA, cierre=90000.0, rend_ultimo=0.004, pronostico=0.0012,
-                    dist_sma20=0.015, vol20=0.021, posicion=0, efectivo=50000.0, patrimonio=50000.0, modelo="diagnóstico")
+                    dist_sma20=0.015, vol20=0.021, posicion=0, efectivo=50000.0, patrimonio=50000.0, modelo="diagnóstico",
+                    rsi14=55.0, macd_hist=120.0, bb_pct_b=0.6, atr14_pct=0.025, dist_vwap=0.01,
+                    senal_tecnica="COMPRAR", razon_senal="pronóstico +0.120% > umbral y RSI 55.0 < 70")
     try:
         texto, lat = llm.proponer(contexto)
         res["Tiempo de respuesta (propuesta de prueba)"] = f"{lat:.2f} s"
         try:
             p = validar_propuesta(texto, cfg.simbolo, FECHA_PRUEBA)
-            res["Propuesta de prueba"] = f"válida: {p.accion} · «{p.justificacion}»"
+            res["Propuesta de prueba"] = f"válida: {p.accion} (confianza {p.confianza:.2f}) · «{p.justificacion}»"
         except PropuestaInvalida as e:
             res["Propuesta de prueba"] = f"rechazada por la validación: {e}"
     except OllamaError as e:

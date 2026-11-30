@@ -37,7 +37,7 @@ def test_informe_con_replay(cfg, tmp_path):
     texto = generar(cfg, bd, tmp_path)
     assert "Se alcanzan los 20 ciclos válidos" in texto and "| Replay | 22 |" in texto
     assert "captura 03_ollama_detenido.png" in texto and "35 passed" in texto
-    assert "| Agente con LLM |" in texto and "pendiente (ejecuta `python -m app.validar`)" in texto
+    assert "| Agente con LLM (libro real) |" in texto and "Acierto de equilibrio" in texto and "íntegra" in texto and "pendiente (ejecuta `python -m app.validar`)" in texto
 
 
 def test_informe_sin_datos(cfg, tmp_path):
@@ -72,3 +72,10 @@ def test_provocar_los_nueve_errores(cfg, tmp_path, monkeypatch):
     res = pv.correr(list(range(1, 10)))
     assert [ok for *_, ok in res] == [True] * 9, res
     assert len(list((tmp_path / "docs").glob("0*_*.md"))) == 9
+
+
+def test_informe_conserva_conclusiones(cfg, tmp_path):
+    (tmp_path / "informe.md").write_text("# x\n\n## 10. Conclusiones\nMis conclusiones reales.\n\n_Informe generado el hoy._\n",
+                                         encoding="utf-8")
+    texto = generar(cfg, BD(cfg.db_path), tmp_path)
+    assert "## 13. Conclusiones\nMis conclusiones reales." in texto

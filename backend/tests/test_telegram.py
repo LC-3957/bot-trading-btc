@@ -62,7 +62,7 @@ def test_agente_avisa_cuando_compra(cfg):
 
 
 def test_no_avisa_en_mantener_salvo_que_se_pida(cfg, tmp_path):
-    mantener = lambda fecha: json.dumps({"accion": "MANTENER", "simbolo": "BTCUSDT", "fecha_vela": fecha,
+    mantener = lambda fecha: json.dumps({"accion": "MANTENER", "simbolo": "BTCUSDT", "fecha_vela": fecha, "confianza": 0.9,
                                          "justificacion": "Sin señal clara."})
     reg = []
     a = crear_agente(cfg, ollama=transporte_ollama(contenido=mantener("2026-11-24")))

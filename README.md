@@ -1,6 +1,6 @@
 # Bot de trading BTC/USDT con LLM local
 
-![versión](https://img.shields.io/badge/versión-0.4.0-blue) ![modo](https://img.shields.io/badge/modo-Paper-orange) ![licencia](https://img.shields.io/badge/licencia-MIT-green)
+![versión](https://img.shields.io/badge/versión-0.5.0-blue) ![modo](https://img.shields.io/badge/modo-Paper-orange) ![licencia](https://img.shields.io/badge/licencia-MIT-green)
 ![CI](https://github.com/LC-3957/bot-trading-btc/actions/workflows/ci.yml/badge.svg)
 
 Agente académico que cada día lee la vela cerrada de **BTC/USDT en MEXC**, calcula un pronóstico con una red neuronal (MLP) y le pide a un **LLM que corre en la propia computadora (Ollama)** una propuesta de compra, venta o mantener. La propuesta se valida, pasa por controles de riesgo fijos y se ejecuta en un **simulador Paper** (sin dinero real).
@@ -13,7 +13,7 @@ Proyecto final de la práctica de Deep Learning para Finanzas (Prof. Rubén Migu
 
 ## Versión
 
-**v0.4.0** (26 de noviembre de 2026): avisos de compra y venta por Telegram. Ver [CHANGELOG.md](CHANGELOG.md).
+**v0.5.0** (30 de noviembre de 2026): estrategia explícita, stop-loss y take-profit con ATR, tamaño de posición por riesgo, indicadores técnicos, kill switch, líneas base, métricas con intervalo de confianza, bitácora encadenada y gráfica de velas. Ver [CHANGELOG.md](CHANGELOG.md).
 
 ## Ejecución rápida (Windows)
 
@@ -47,26 +47,66 @@ En Mac o Linux, usa los equivalentes de `scripts/mac-linux/` con `bash`.
 
 ```mermaid
 flowchart LR
-    UI["Interfaz<br/>Vue + Vite + TS"] -- "X-API-Key" --> API["Backend<br/>FastAPI"]
+    UI["Panel<br/>Vue + Vite + TS"] -- "REST + X-API-Key" --> API["Backend FastAPI<br/>127.0.0.1:8000"]
     API --> AG["Ciclo del agente<br/>(vivo o replay)"]
-    AG -- "velas públicas" --> MEXC[("MEXC API")]
+    AG -- "GET /api/v3/klines (público)" --> MEXC[("MEXC API")]
+    AG --> IND["Indicadores<br/>RSI · MACD · BB · ATR · VWAP"]
     AG --> MLP["MLP<br/>pronóstico t+1"]
-    AG -- "solo datos de mercado" --> LLM["Ollama local<br/>127.0.0.1"]
-    AG --> RISK["Validación<br/>y riesgo"]
-    RISK --> PAPER["Simulador<br/>Paper"]
-    AG --> DB[("SQLite")]
-    DB --> CMP["Comparación<br/>y métricas"]
+    IND --> SEN["Señal técnica<br/>(propone)"]
+    MLP --> SEN
+    SEN -- "solo datos de mercado" --> LLM["Ollama local<br/>confirma o veta"]
+    LLM --> RISK["Riesgo<br/>SL/TP · tamaño · kill switch"]
+    RISK --> PAPER["Simulador Paper"]
+    PAPER -- "POST /api/v3/order/test (firmado)" --> MEXC
+    PAPER -- "sendMessage" --> TG["Telegram"]
+    AG --> DB[("SQLite<br/>+ bitácora encadenada")]
+    DB --> CMP["Comparación, líneas base<br/>y métricas"]
 ```
 
-**Ciclo diario** (una sola decisión por vela):
+**Ciclo diario** (una sola decisión por vela, todas las fechas en UTC):
 1. Lee las velas diarias de MEXC y separa las cerradas de la vela en curso. Rechaza el dato si la última vela cerrada tiene más de `ANTIGUEDAD_MAX_H` horas.
-2. Calcula los 20 rendimientos más recientes, la SMA de 20 días, la distancia a la SMA y la volatilidad de 20 días.
+2. Calcula las variables del MLP (20 rendimientos, SMA 20, volatilidad 20) y los indicadores RSI(14), MACD(12,26,9), Bollinger(20, 2σ), ATR(14) y VWAP(20).
 3. El MLP estima el rendimiento del día siguiente.
-4. El LLM local responde en JSON: `accion` (COMPRAR, VENDER o MANTENER), `simbolo`, `fecha_vela` y `justificacion`.
-5. Se valida la respuesta: JSON correcto, acción del catálogo, mismo símbolo y misma vela. Si falla, se mantiene sin operar.
-6. Se aplican los controles de riesgo. El LLM no puede modificarlos.
-7. Se ejecuta en Paper al precio de apertura de la vela siguiente, con deslizamiento.
-8. Se guarda todo en SQLite con su origen (`vivo` o `replay`) y se muestra en la interfaz.
+4. Con posición abierta revisa primero las salidas deterministas: stop-loss, take-profit y tiempo máximo. Si alguna se cumple, vende sin consultar al LLM.
+5. La señal técnica propone COMPRAR, VENDER o MANTENER (ver "Estrategia").
+6. El LLM local recibe la señal y los datos y responde en JSON: `accion`, `simbolo`, `fecha_vela`, `confianza` (0 a 1) y `justificacion`. Solo puede confirmar la señal o vetarla.
+7. Se valida la respuesta. Si falla, o si la confianza es menor que `CONFIANZA_MIN`, se mantiene sin operar.
+8. Riesgo tiene la última palabra: tamaño por riesgo, tope de posición, pérdida diaria y kill switch.
+9. Se ejecuta en Paper a la apertura de la vela siguiente, con deslizamiento y comisión, se valida en MEXC con `order/test` y se avisa por Telegram.
+10. Se guarda todo en SQLite con su origen (`vivo` o `replay`) y en la bitácora encadenada con SHA-256.
+
+## Estrategia (v0.5)
+
+**Tesis.** El MLP del avance 2 tuvo un MSE apenas menor que el pronóstico cero, así que por sí solo no basta para operar. La tesis es que un pronóstico positivo tiene más probabilidad de acertar cuando el impulso no está agotado (RSI < 70). Por eso el modelo propone, los indicadores filtran, el LLM revisa el contexto y el riesgo limita la pérdida de cada operación.
+
+**Solo largo (long-only).** Es spot sin apalancamiento: compra BTC con USDT y luego lo vende. No hay ventas en corto.
+
+**Jerarquía de decisión y vetos:**
+
+| Paso | Quién | Regla |
+|---|---|---|
+| 1 | Señal técnica | COMPRAR si pronóstico > `UMBRAL_MODELO` y RSI < `RSI_SOBRECOMPRA`. Con posición, VENDER si pronóstico < 0 y el histograma MACD < 0. |
+| 2 | LLM | Confirma la misma acción con confianza ≥ `CONFIANZA_MIN`, o veta (MANTENER). No puede inventar una operación que la señal no propuso. |
+| 3 | Riesgo | Veto final: kill switch, pérdida diaria, saldo, mínimo de MEXC. |
+
+**Salidas** (prioridad SL > TP > tiempo > señal contraria):
+- Stop-loss = entrada − `SL_ATR` × ATR; take-profit = entrada + `TP_ATR` × ATR.
+- Si la vela toca ambos niveles se asume el stop (supuesto conservador).
+- Salida por tiempo a los `MAX_DIAS` días.
+
+**Tamaño de posición.** Se arriesga `RIESGO_OPERACION` (1 %) del patrimonio por operación: fracción = riesgo / distancia al stop, con tope de `TOPE_POSICION` (50 %). Con `KELLY_MIN_OPS` operaciones cerradas o más, se usa ½ Kelly con el límite inferior del intervalo de Wilson del win rate, si es menor.
+
+**Kill switch.** Bloquea las compras si el drawdown llega a `DRAWDOWN_MAX` (15 %) o hay `RACHA_MAX` (3) pérdidas seguidas. No se desbloquea solo: hay que presionar **Rearmar** en el panel. **Activar kill switch** bloquea a mano.
+
+**Reentrenamiento.** El MLP no se reentrena dentro del bot. Se reentrena en Colab cuando su MSE en las últimas 60 velas de MEXC (pestaña "Validación del modelo") sea peor que el del pronóstico cero, o cada 3 meses, y se reemplaza `models/modelo_mlp.json`.
+
+**Prompt versionado.** El prompt lleva versión (`PROMPT_VERSION`, se guarda en cada decisión), temperatura 0 y semilla fija para que sea reproducible.
+
+**Bitácora a prueba de cambios.** Cada decisión y orden se encadena con SHA-256 al registro anterior. `GET /api/bitacora/verificar` (botón **Verificar** en el panel) recalcula la cadena y avisa si algún registro se modificó.
+
+**Comparación con líneas base.** El agente se compara contra comprar y mantener, la señal técnica sin LLM, un cruce de medias SMA10/SMA30 y 1000 simulaciones de operar al azar (con p-valor). Cada fila muestra win rate con IC 95 % (Wilson), expectativa, profit factor, RR, Sharpe y drawdown.
+
+**Gráficas.** El panel tiene la gráfica de velas (Bollinger, compras ▲, ventas ▼, líneas de SL/entrada/TP y RSI) y la gráfica de líneas del precio y el patrimonio.
 
 ## Avisos por Telegram (v0.4)
 
@@ -172,9 +212,18 @@ En cada `push`, GitHub Actions corre las pruebas del backend y compila la interf
 | `EXPOSICION_MAX` | 1.0 | Fracción máxima del efectivo por compra (≤ 1: sin apalancamiento) |
 | `PERDIDA_DIARIA_MAX` | 0.05 | Si el patrimonio cae 5 % en el día, se bloquean las compras |
 | `ANTIGUEDAD_MAX_H` | 26 | Edad máxima de la última vela cerrada |
-| `COSTO` | 0.0 | Comisión por operación |
+| `COSTO` | 0.001 | Comisión por operación (0.1 %) |
 | `DESLIZAMIENTO` | 0.0005 | Compra 0.05 % más cara y venta 0.05 % más barata |
-| `UMBRAL_MODELO` | 0.0 | Umbral del "modelo sin LLM" en la comparación |
+| `UMBRAL_MODELO` | 0.0 | Pronóstico mínimo para que la señal técnica proponga comprar |
+| `RSI_SOBRECOMPRA` | 70 | No se compra con RSI igual o mayor |
+| `CONFIANZA_MIN` | 0.6 | Confianza mínima del LLM para confirmar |
+| `SL_ATR` / `TP_ATR` | 2.0 / 3.0 | Stop-loss y take-profit en múltiplos de ATR(14) |
+| `MAX_DIAS` | 10 | Días máximos con la posición abierta |
+| `RIESGO_OPERACION` | 0.01 | Fracción del patrimonio que se arriesga por operación |
+| `TOPE_POSICION` | 0.5 | Fracción máxima del patrimonio en una posición |
+| `KELLY_MIN_OPS` / `KELLY_FRACCION` | 30 / 0.5 | Operaciones para activar Kelly y fracción usada |
+| `DRAWDOWN_MAX` | 0.15 | Kill switch por drawdown |
+| `RACHA_MAX` | 3 | Kill switch por pérdidas seguidas |
 
 También se aplican siempre estas reglas:
 - No hay ventas en corto.
@@ -224,16 +273,17 @@ Documentación interactiva en `http://127.0.0.1:8000/docs`.
 |---|---|---|
 | GET | `/api/salud` | Versión y modo (sin clave) |
 | GET | `/api/estado` | Estado del bot, modelo, cartera, patrimonio, riesgo y último ciclo |
-| POST | `/api/control/{iniciar\|pausar\|detener}` | Control del bot |
+| POST | `/api/control/{iniciar\|pausar\|detener\|rearmar\|bloquear}` | Control del bot y del kill switch |
 | POST | `/api/ciclo` | Revisa la vela ahora |
 | GET | `/api/llm` | Versión de Ollama y disponibilidad del modelo |
 | GET | `/api/mexc` | Conexión con la cuenta spot de MEXC (clave enmascarada) |
 | GET | `/api/telegram` | Estado de los avisos por Telegram (chat enmascarado) |
 | POST | `/api/telegram/prueba` | Manda un mensaje de prueba a Telegram |
 | GET | `/api/metricas?origen=` | Ciclos, latencia, rechazos, operaciones y errores |
-| GET | `/api/comparacion?origen=` | Comprar y mantener vs. modelo sin LLM vs. agente |
-| GET | `/api/grafica?origen=` | Velas y órdenes para la gráfica |
-| GET | `/api/exportar/{decisiones\|ordenes\|patrimonio\|errores}?origen=` | Descarga en CSV |
+| GET | `/api/comparacion?origen=` | Agente vs. líneas base, con métricas e IC |
+| GET | `/api/grafica?origen=` | Velas, órdenes, indicadores y niveles SL/TP |
+| GET | `/api/bitacora/verificar?origen=` | Verifica la cadena SHA-256 de la bitácora |
+| GET | `/api/exportar/{decisiones\|ordenes\|patrimonio\|errores\|bitacora}?origen=` | Descarga en CSV |
 | GET | `/api/decisiones`, `/api/ordenes`, `/api/errores`, `/api/patrimonio` | Historial (`origen=vivo` o `replay`) |
 
 ## Pruebas
@@ -243,7 +293,7 @@ cd backend
 python -m pytest -q
 ```
 
-Son 59 pruebas. Entre ellas están los 9 errores provocados que pide el protocolo:
+Son 83 pruebas. Entre ellas están los 9 errores provocados que pide el protocolo:
 - API de MEXC sin respuesta o con límite de solicitudes
 - Dato atrasado
 - Ollama detenido
@@ -254,7 +304,7 @@ Son 59 pruebas. Entre ellas están los 9 errores provocados que pide el protocol
 - Reinicio del backend sin duplicar operaciones
 - Botón de detener
 
-También cubren la comparación calculada a mano, la separación entre replay y vivo, las métricas, la exportación, la validación, el diagnóstico, el informe y los 9 escenarios de `app.provocar`.
+También cubren los indicadores contra valores de referencia (StockCharts y pandas), SL/TP, tamaño de posición, kill switch, bitácora, la comparación calculada a mano, la separación entre replay y vivo, las métricas, la exportación, la validación, el diagnóstico, el informe y los 9 escenarios de `app.provocar`.
 
 Para provocar los errores contra MEXC y Ollama reales y guardar la evidencia: `python -m app.provocar todos`.
 

@@ -13,10 +13,13 @@ from typing import Callable
 
 from . import __version__
 from .db import BD, ahora
-from .llm import ClienteOllama, OllamaError, PropuestaInvalida, validar_propuesta
+from . import indicadores
+from .estrategia import decidir, senal
+from .llm import PROMPT_VERSION, ClienteOllama, OllamaError, PropuestaInvalida, validar_propuesta
 from .mexc import ClienteMEXC, DatoAtrasadoError, MercadoError, ReglasPar, separar_velas
 from .modelo import ModeloError, Predictor, variables
-from .paper import Cartera, Resultado, SaldoInsuficienteError, ejecutar
+from .paper import (Cartera, Resultado, SaldoInsuficienteError, actualizar_kill_switch, ejecutar, niveles, rearmar,
+                    revisar_salida)
 
 ESTADOS = ("DETENIDO", "CORRIENDO", "PAUSADO")
 
@@ -36,8 +39,7 @@ class Agente:
         self._reglas: ReglasPar | None = None
         self.ultimo: dict | None = None
         guardada = bd.leer_estado(f"cartera_{origen}")       # recuperar tras reinicio
-        self.cartera = Cartera(**{k: v for k, v in guardada.items() if k != "posicion"}) if guardada \
-            else Cartera(efectivo=cfg.capital_inicial)
+        self.cartera = Cartera.desde_dict(guardada) if guardada else Cartera(efectivo=cfg.capital_inicial)
 
     # ---------- control ----------
     def iniciar(self) -> str:
@@ -106,40 +108,71 @@ class Agente:
         except ModeloError as e:
             self.bd.error("modelo", e, self.origen)
             return {"resultado": "error de modelo", "error": str(e)}
+        ind = indicadores.resumen(cerradas)
 
         prueba_mexc = None
+        precio_exec = en_curso.open if en_curso else ultima.close
+        fecha_exec = en_curso.fecha if en_curso else fecha
         c = copy.deepcopy(self.cartera)                      # se confirma solo si la decisión se registra
         if c.dia != fecha:
             c.dia, c.patrimonio_inicio_dia = fecha, c.patrimonio(ultima.close)
-        contexto = dict(simbolo=sim, fecha_vela=fecha, cierre=ultima.close, rend_ultimo=round(var["rend_ultimo"], 6),
-                        pronostico=round(pron, 6), dist_sma20=round(var["dist_sma20"], 6), vol20=round(var["vol20"], 6),
-                        posicion=c.posicion, efectivo=round(c.efectivo, 2),
-                        patrimonio=round(c.patrimonio(ultima.close), 2), modelo=self.predictor.nombre)
+        if c.posicion and not c.stop and ind["atr14"]:       # posición abierta antes de v0.5: se le asignan SL/TP
+            c.stop, c.objetivo = niveles(c.precio_entrada, ind["atr14"], self.cfg)
+            c.fecha_entrada = c.fecha_entrada or fecha
+        actualizar_kill_switch(c, c.patrimonio(ultima.close), self.cfg)
+        historial = self.bd.pnl_cerradas(self.origen)
 
-        texto, lat, propuesta, just = None, None, None, None
-        try:
-            texto, lat = self.llm.proponer(contexto)
-            p = validar_propuesta(texto, sim, fecha)
-            propuesta, just = p.accion, p.justificacion
-        except OllamaError as e:
-            self.bd.error("llm", e, self.origen)
-            just = "LLM no disponible: se mantiene sin operar"
-        except PropuestaInvalida as e:
-            self.bd.error("validacion", e, self.origen)
-            just = f"Propuesta rechazada: {e}"
+        texto = lat = propuesta = confianza = None
+        just = None
+        salida = revisar_salida(c, ultima, self.cfg)
+        if salida:                                           # salidas 1–3: deterministas, sin consultar al LLM
+            precio_salida, motivo_salida = salida
+            sen, razon = "VENDER", motivo_salida
+            propuesta, just = "VENDER", f"Salida por riesgo: {motivo_salida}"
+            res = ejecutar("VENDER", c, precio_salida, self.reglas(), self.cfg, motivo=motivo_salida)
+            precio_exec = precio_salida
+        else:
+            sen, razon = senal(pron, ind, c.posicion, self.cfg)
+            contexto_llm = self._contexto(sim, fecha, ultima, var, pron, ind, c, sen, razon)
+            try:
+                texto, lat = self.llm.proponer(contexto_llm)
+                p = validar_propuesta(texto, sim, fecha)
+                propuesta, confianza, just = p.accion, p.confianza, p.justificacion
+            except OllamaError as e:
+                self.bd.error("llm", e, self.origen)
+                just = "LLM no disponible: se mantiene sin operar"
+            except PropuestaInvalida as e:
+                self.bd.error("validacion", e, self.origen)
+                just = f"Propuesta rechazada: {e}"
+            accion, motivo_llm = decidir(sen, propuesta, confianza, self.cfg)
+            try:
+                if accion == "MANTENER":
+                    if propuesta is None:                    # LLM caído o respuesta inválida: no se opera
+                        res = Resultado("MANTENER", False, just or "sin propuesta válida")
+                    elif sen == "MANTENER":
+                        res = Resultado("MANTENER", True, razon)
+                    else:                                    # el LLM vetó la señal o tuvo poca confianza
+                        res = Resultado("MANTENER", False, motivo_llm)
+                else:
+                    res = ejecutar(accion, c, precio_exec, self.reglas(), self.cfg, atr=ind["atr14"], fecha=fecha_exec,
+                                   pnl_pct=historial, motivo=f"{razon}; {motivo_llm}")
+            except SaldoInsuficienteError as e:
+                self.bd.error("riesgo", e, self.origen)
+                res = Resultado("MANTENER", False, str(e))
 
-        precio_exec = en_curso.open if en_curso else ultima.close
-        try:
-            res = ejecutar(propuesta or "MANTENER", c, precio_exec, self.reglas(), self.cfg) if propuesta \
-                else Resultado("MANTENER", False, just or "sin propuesta válida")
-        except SaldoInsuficienteError as e:
-            self.bd.error("riesgo", e, self.origen)
-            res = Resultado("MANTENER", False, str(e))
+        pnl_pct = None
+        if res.accion_final == "VENDER" and res.pnl is not None:
+            base = res.cantidad * self.cartera.precio_entrada + self.cartera.costo_entrada
+            pnl_pct = res.pnl / base if base else None
+        if res.accion_final == "VENDER":
+            actualizar_kill_switch(c, c.patrimonio(precio_exec), self.cfg, pnl=res.pnl)
 
+        variables_guardadas = {k: v for k, v in var.items() if k != "lags"} | {"indicadores": ind}
         did = self.bd.guardar_decision(dict(
-            origen=self.origen, simbolo=sim, fecha_vela=fecha, cierre=ultima.close, precio_ejecucion=precio_exec, pronostico=pron, variables={k: v for k, v in var.items() if k != "lags"},
-            respuesta_llm=texto, latencia_s=lat, modelo_llm=self.llm.modelo, accion_propuesta=propuesta,
-            justificacion=just, accion_final=res.accion_final, aprobada=int(res.aprobada), motivo=res.motivo))
+            origen=self.origen, simbolo=sim, fecha_vela=fecha, cierre=ultima.close, precio_ejecucion=precio_exec,
+            pronostico=pron, variables=variables_guardadas, respuesta_llm=texto, latencia_s=lat,
+            modelo_llm=self.llm.modelo, accion_propuesta=propuesta, justificacion=just, accion_final=res.accion_final,
+            aprobada=int(res.aprobada), motivo=res.motivo, senal=sen, confianza=confianza, prompt_version=PROMPT_VERSION))
         if did is None:                                      # evento duplicado: no se toca la cartera
             self.bd.error("duplicado", f"Decisión para {fecha} ya existía; no se ejecuta otra vez", self.origen)
             return {"resultado": "vela ya procesada", "fecha_vela": fecha}
@@ -147,16 +180,47 @@ class Agente:
         efectivo_antes = self.cartera.efectivo
         self.cartera = c
         if res.accion_final in ("COMPRAR", "VENDER"):
-            oid = self.bd.guardar_orden(did, fecha, res.accion_final, res.precio, res.cantidad, res.costo, self.origen)
+            oid = self.bd.guardar_orden(did, fecha, res.accion_final, res.precio, res.cantidad, res.costo, self.origen,
+                                        stop=res.stop, objetivo=res.objetivo, pnl=res.pnl, pnl_pct=pnl_pct,
+                                        tamano=res.tamano, motivo=res.motivo)
             if self.cuenta is not None and self.origen == "vivo":
                 prueba_mexc = self._probar_en_mexc(oid, res)
         self.bd.guardar_estado(f"cartera_{self.origen}", self.cartera.dict())
         self.bd.guardar_patrimonio(fecha, c.efectivo, c.cantidad, precio_exec, self.origen)
         aviso = self._avisar(fecha, res, pron, just, precio_exec, efectivo_antes) if self.origen == "vivo" else None
-        self.ultimo = dict(creado=ahora(), fecha_vela=fecha, precio_ejecucion=precio_exec, contexto=contexto,
-                           propuesta=propuesta, justificacion=just, latencia_s=lat, accion_final=res.accion_final,
-                           aprobada=res.aprobada, motivo=res.motivo, mexc_prueba=prueba_mexc, telegram=aviso)
+        self.ultimo = dict(creado=ahora(), fecha_vela=fecha, precio_ejecucion=precio_exec,
+                           contexto=dict(cierre=ultima.close, pronostico=pron, dist_sma20=var["dist_sma20"],
+                                         vol20=var["vol20"], **ind),
+                           senal=sen, razon_senal=razon, propuesta=propuesta, confianza=confianza, justificacion=just,
+                           latencia_s=lat, accion_final=res.accion_final, aprobada=res.aprobada, motivo=res.motivo,
+                           stop=res.stop, objetivo=res.objetivo, tamano=res.tamano, pnl=res.pnl,
+                           prompt_version=PROMPT_VERSION, mexc_prueba=prueba_mexc, telegram=aviso)
         return {"resultado": "decision registrada", **self.ultimo}
+
+    def _contexto(self, sim, fecha, ultima, var, pron, ind, c, sen, razon) -> dict:
+        r = lambda v, n=6: None if v is None else round(v, n)
+        return dict(simbolo=sim, fecha_vela=fecha, cierre=ultima.close, rend_ultimo=r(var["rend_ultimo"]),
+                    pronostico=r(pron), dist_sma20=r(var["dist_sma20"]), vol20=r(var["vol20"]),
+                    rsi14=r(ind["rsi14"], 2), macd_hist=r(ind["macd_hist"], 2), bb_pct_b=r(ind["bb_pct_b"], 3),
+                    atr14_pct=r(ind["atr14_pct"], 5), dist_vwap=r(ind["dist_vwap"], 5),
+                    posicion=c.posicion, efectivo=round(c.efectivo, 2), patrimonio=round(c.patrimonio(ultima.close), 2),
+                    modelo=self.predictor.nombre, senal_tecnica=sen, razon_senal=razon)
+
+    # ---------- kill switch manual ----------
+    def rearmar(self) -> dict:
+        with self._lock:
+            precio = self.ultimo["precio_ejecucion"] if self.ultimo else (self.cartera.precio_entrada or 0)
+            rearmar(self.cartera, self.cartera.patrimonio(precio) if precio else self.cartera.efectivo)
+            self.bd.guardar_estado(f"cartera_{self.origen}", self.cartera.dict())
+            self.bd.error("kill_switch", "Kill switch rearmado manualmente", self.origen)
+        return self.cartera.dict()
+
+    def bloquear(self, motivo: str = "activado manualmente desde el panel") -> dict:
+        with self._lock:
+            self.cartera.bloqueado, self.cartera.motivo_bloqueo = True, motivo
+            self.bd.guardar_estado(f"cartera_{self.origen}", self.cartera.dict())
+            self.bd.error("kill_switch", f"Kill switch: {motivo}", self.origen)
+        return self.cartera.dict()
 
     def _probar_en_mexc(self, orden_id: int, res: Resultado) -> str:
         """Envía la orden del simulador al endpoint de prueba de MEXC y guarda si la aceptó."""
@@ -181,7 +245,8 @@ class Agente:
         if res.accion_final in ("COMPRAR", "VENDER"):
             texto = mensaje_operacion(self.cfg.simbolo, fecha, res.accion_final, res.precio, res.cantidad, pron, just,
                                       self.cartera.patrimonio(precio_exec), self.cfg.capital_inicial, efectivo_antes,
-                                      self.cfg.telegram_capital_ref)
+                                      self.cfg.telegram_capital_ref, stop=res.stop, objetivo=res.objetivo,
+                                      motivo=res.motivo, pnl=res.pnl)
         elif self.cfg.telegram_avisar_mantener:
             texto = mensaje_mantener(self.cfg.simbolo, fecha, pron, res.motivo if not res.aprobada else (just or res.motivo))
         else:
@@ -210,5 +275,10 @@ class Agente:
                     capital_inicial=self.cfg.capital_inicial,
                     riesgo=dict(exposicion_max=self.cfg.exposicion_max, perdida_diaria_max=self.cfg.perdida_diaria_max,
                                 antiguedad_max_h=self.cfg.antiguedad_max_h, costo=self.cfg.costo,
-                                deslizamiento=self.cfg.deslizamiento),
+                                deslizamiento=self.cfg.deslizamiento, sl_atr=self.cfg.sl_atr, tp_atr=self.cfg.tp_atr,
+                                max_dias=self.cfg.max_dias, riesgo_operacion=self.cfg.riesgo_operacion,
+                                tope_posicion=self.cfg.tope_posicion, drawdown_max=self.cfg.drawdown_max,
+                                racha_max=self.cfg.racha_max, confianza_min=self.cfg.confianza_min,
+                                rsi_sobrecompra=self.cfg.rsi_sobrecompra),
+                    prompt_version=PROMPT_VERSION,
                     ultimo=self.ultimo)

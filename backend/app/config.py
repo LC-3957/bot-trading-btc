@@ -65,6 +65,19 @@ class Config:
     revisar_cada_s: float = field(default_factory=lambda: _f("REVISAR_CADA_S", "60"))
     umbral_modelo: float = field(default_factory=lambda: _f("UMBRAL_MODELO", "0.0"))
 
+    # v0.5: salidas, tamaño de posición, kill switch y filtro del LLM
+    sl_atr: float = field(default_factory=lambda: _f("SL_ATR", "2.0"))                # Stop Loss = entrada − 2·ATR
+    tp_atr: float = field(default_factory=lambda: _f("TP_ATR", "3.0"))                # Take Profit = entrada + 3·ATR
+    max_dias: int = field(default_factory=lambda: int(_f("MAX_DIAS_POSICION", "10")))
+    riesgo_operacion: float = field(default_factory=lambda: _f("RIESGO_POR_OPERACION", "0.01"))
+    tope_posicion: float = field(default_factory=lambda: _f("TOPE_POSICION", "0.5"))
+    kelly_min_ops: int = field(default_factory=lambda: int(_f("KELLY_MIN_OPERACIONES", "30")))
+    kelly_fraccion: float = field(default_factory=lambda: _f("KELLY_FRACCION", "0.5"))
+    drawdown_max: float = field(default_factory=lambda: _f("DRAWDOWN_MAX", "0.15"))
+    racha_max: int = field(default_factory=lambda: int(_f("RACHA_PERDIDAS_MAX", "3")))
+    rsi_sobrecompra: float = field(default_factory=lambda: _f("RSI_SOBRECOMPRA", "70"))
+    confianza_min: float = field(default_factory=lambda: _f("CONFIANZA_MIN", "0.6"))
+
     def validar(self) -> "Config":
         if self.modo != "PAPER":
             raise ConfigError("v0.1 solo opera en MODO=PAPER. Las órdenes reales están bloqueadas.")
@@ -80,6 +93,12 @@ class Config:
             raise ConfigError("EXPOSICION_MAX debe estar entre 0 y 1 (sin apalancamiento).")
         if not 0 < self.perdida_diaria_max < 1:
             raise ConfigError("PERDIDA_DIARIA_MAX debe estar entre 0 y 1.")
+        if not (0 < self.sl_atr and 0 < self.tp_atr and (self.tp_atr / self.sl_atr) >= 1):
+            raise ConfigError("SL_ATR y TP_ATR deben ser positivos y dar una relación TP/SL ≥ 1.")
+        if not (0 < self.riesgo_operacion <= 0.05 and 0 < self.tope_posicion <= 1 and 0 < self.kelly_fraccion <= 0.5):
+            raise ConfigError("RIESGO_POR_OPERACION ≤ 5 %, TOPE_POSICION ≤ 100 % y KELLY_FRACCION ≤ ½.")
+        if not (0 < self.drawdown_max < 1 and self.racha_max >= 1 and 0 <= self.confianza_min <= 1):
+            raise ConfigError("DRAWDOWN_MAX entre 0 y 1, RACHA_PERDIDAS_MAX ≥ 1 y CONFIANZA_MIN entre 0 y 1.")
         return self
 
 

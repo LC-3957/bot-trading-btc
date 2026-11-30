@@ -62,7 +62,8 @@ def _usd(x: float) -> str:
 
 def mensaje_operacion(simbolo: str, fecha_vela: str, accion: str, precio: float, cantidad: float,
                       pronostico: float, justificacion: str | None, patrimonio: float, capital_inicial: float,
-                      efectivo_antes: float, capital_ref: float = 0.0) -> str:
+                      efectivo_antes: float, capital_ref: float = 0.0, *, stop: float | None = None,
+                      objetivo: float | None = None, motivo: str | None = None, pnl: float | None = None) -> str:
     """Texto del aviso. `cantidad` está en la moneda base (BTC); el monto se calcula en USDT."""
     base = simbolo.replace("USDT", "")
     monto = cantidad * precio
@@ -74,15 +75,21 @@ def mensaje_operacion(simbolo: str, fecha_vela: str, accion: str, precio: float,
                   f"Cantidad: <b>{cantidad:.6f} {e(base)}</b> a ~{_usd(precio)}"]
         if capital_ref > 0:
             lineas.append(f"Con tu capital de referencia ({_usd(capital_ref)}): invertir <b>{_usd(capital_ref * fraccion)}</b>")
+        if stop and objetivo:
+            lineas.append(f"Stop Loss: <b>{_usd(stop)}</b> · Take Profit: <b>{_usd(objetivo)}</b> "
+                          f"(RR {(objetivo - precio) / (precio - stop):.1f})")
     else:
         titulo = f"🔴 <b>Recomendación: VENDER {e(base)}</b>"
         lineas = [f"Cantidad a vender: <b>{cantidad:.6f} {e(base)}</b> (toda la posición)",
                   f"Monto aproximado: <b>{_usd(monto)}</b> a ~{_usd(precio)}"]
+        if pnl is not None:
+            lineas.append(f"Resultado de la operación: <b>{pnl:+,.2f} USDT</b>")
     rend = patrimonio / capital_inicial - 1 if capital_inicial else 0.0
     cuerpo = [titulo, "",
               *lineas, "",
               f"Vela: {e(fecha_vela)} · Pronóstico MLP t+1: {pronostico:+.3%}",
-              f"Motivo del LLM: <i>{e(justificacion or 'sin justificación')}</i>",
+              f"Motivo: {e(motivo)}" if motivo else "",
+              f"LLM: <i>{e(justificacion or 'sin justificación')}</i>",
               f"Patrimonio simulado: {_usd(patrimonio)} ({rend:+.2%})", "",
               "Modo Paper: el bot no ejecuta órdenes reales. Revisa antes de operar; no es asesoría financiera."]
     return "\n".join(cuerpo)

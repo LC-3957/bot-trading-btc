@@ -103,8 +103,9 @@ def e6_saldo(cfg):
     real = ClienteOllama(cfg.ollama_url, cfg.ollama_modelo, cfg.ollama_timeout_s)
     import json
     compra = lambda c: json.dumps({"accion": "COMPRAR", "simbolo": c["simbolo"], "fecha_vela": c["fecha_vela"],
-                                   "justificacion": "Compra forzada para la prueba de saldo."})
-    a = _agente(dataclasses.replace(cfg, capital_inicial=0.5), "06", llm=LLMInyectado(real, compra))
+                                   "confianza": 0.9, "justificacion": "Compra forzada para la prueba de saldo."})
+    a = _agente(dataclasses.replace(cfg, capital_inicial=0.5, umbral_modelo=-1.0, rsi_sobrecompra=101), "06",
+                llm=LLMInyectado(real, compra))
     r = a.ciclo()
     ok = r.get("accion_final") == "MANTENER" and not a.bd.ordenes(5) and any(e["etapa"] == "riesgo" for e in _errores(a))
     return ok, "Capital de 0.5 USDT (menor al mínimo de MEXC) y propuesta de compra inyectada.", r, _errores(a)

@@ -21,6 +21,10 @@ def decision(fecha, precio, pron, accion, aprobada=1, latencia=2.0, propuesta="C
                 aprobada=aprobada, latencia_s=latencia, accion_propuesta=propuesta)
 
 
+def fila(res, nombre):
+    return next(f for f in res["estrategias"] if f["estrategia"].startswith(nombre))
+
+
 DECISIONES = [decision("2026-01-01", 100.0, 0.01, "COMPRAR"),
               decision("2026-01-02", 110.0, -0.01, "MANTENER", propuesta=None, aprobada=0),
               decision("2026-01-03", 121.0, 0.01, "MANTENER")]
@@ -28,25 +32,26 @@ DECISIONES = [decision("2026-01-01", 100.0, 0.01, "COMPRAR"),
 
 def test_comprar_y_mantener_a_mano(cfg):
     res = comparar(DECISIONES, cfg, umbral=0.0)
-    bh = res["estrategias"][0]
+    bh = fila(res, "Comprar y mantener")
     esperado = 121 * (1 - cfg.deslizamiento) / (100 * (1 + cfg.deslizamiento)) - 1
     assert bh["rendimiento_neto"] == pytest.approx(esperado, rel=1e-4)
     assert bh["operaciones"] == 2 and bh["win_rate"] == 1.0
 
 
 def test_modelo_sin_llm_sigue_el_pronostico(cfg):
-    modelo = comparar(DECISIONES, cfg, umbral=0.0)["estrategias"][1]
+    modelo = fila(comparar(DECISIONES, cfg, umbral=0.0), "Señal técnica sin LLM")
     assert modelo["operaciones"] == 4                                   # compra, venta, compra, liquidación
     assert modelo["operaciones_cerradas"] == 2
 
 
 def test_agente_sigue_acciones_finales_y_reporta_rechazos(cfg):
-    agente = comparar(DECISIONES, cfg, umbral=0.0)["estrategias"][2]
-    bh = comparar(DECISIONES, cfg, umbral=0.0)["estrategias"][0]
+    agente = fila(comparar(DECISIONES, cfg, umbral=0.0), "Agente re-simulado")
+    bh = fila(comparar(DECISIONES, cfg, umbral=0.0), "Comprar y mantener")
     assert agente["rendimiento_neto"] == pytest.approx(bh["rendimiento_neto"])
     assert agente["rechazadas"] == 1 and agente["propuestas_invalidas"] == 1
     assert agente["latencia_media_s"] == pytest.approx(2.0)
-    assert "| Agente con LLM |" in a_markdown(comparar(DECISIONES, cfg), "replay")
+    md = a_markdown(comparar(DECISIONES, cfg), "replay")
+    assert "| Agente re-simulado (backtest) |" in md and "Cruce de medias" in md and "valor p" in md
 
 
 def test_comparacion_sin_ciclos(cfg):
@@ -60,7 +65,7 @@ def test_replay_marca_origen_y_no_toca_vivo(cfg):
     res = correr(cfg, ClienteMEXC(cfg.mexc_url, transport=transporte_mexc(), reintentos=0),
                  ClienteOllama(cfg.ollama_url, cfg.ollama_modelo, transport=transporte_ollama()),
                  Predictor(nombre="cero"), bd, desde="2025-10-01", ciclos=20, aviso=lambda *_: None)
-    assert res["ciclos"] == 20 and len(res["estrategias"]) == 3
+    assert res["ciclos"] == 20 and len(res["estrategias"]) == 6
     assert bd.metricas("replay")["ciclos"] == 20
     assert bd.metricas("vivo")["ciclos"] == 1                           # el replay no mezcla datos
     fechas = [d["fecha_vela"] for d in bd.decisiones_cronologicas("replay")]

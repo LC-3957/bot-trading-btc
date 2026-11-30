@@ -67,13 +67,13 @@ def test_json_invalido():
 
 
 def test_propuesta_de_otra_vela():
-    t = json.dumps({"accion": "COMPRAR", "simbolo": "BTCUSDT", "fecha_vela": "2020-01-01", "justificacion": "texto ok"})
+    t = json.dumps({"accion": "COMPRAR", "simbolo": "BTCUSDT", "fecha_vela": "2020-01-01", "confianza": 0.8, "justificacion": "texto ok"})
     with pytest.raises(PropuestaInvalida, match="otra vela"):
         validar_propuesta(t, "BTCUSDT", "2025-11-16")
 
 
 def test_accion_fuera_de_catalogo():
-    t = json.dumps({"accion": "APALANCAR", "simbolo": "BTCUSDT", "fecha_vela": "2025-11-16", "justificacion": "texto ok"})
+    t = json.dumps({"accion": "APALANCAR", "simbolo": "BTCUSDT", "fecha_vela": "2025-11-16", "confianza": 0.8, "justificacion": "texto ok"})
     with pytest.raises(PropuestaInvalida):
         validar_propuesta(t, "BTCUSDT", "2025-11-16")
 

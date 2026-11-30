@@ -51,7 +51,7 @@ def transporte_ollama(contenido=None, caido=False, registro=None):
                 registro.append(cuerpo)
             fecha = json.loads(cuerpo["messages"][1]["content"].split("\n", 1)[1])["fecha_vela"]
             txt = contenido if contenido is not None else json.dumps(
-                {"accion": "COMPRAR", "simbolo": "BTCUSDT", "fecha_vela": fecha, "justificacion": "Pronóstico positivo."})
+                {"accion": "COMPRAR", "simbolo": "BTCUSDT", "fecha_vela": fecha, "confianza": 0.8, "justificacion": "Pronóstico positivo."})
             return httpx.Response(200, json={"message": {"content": txt}})
         if req.url.path == "/api/version":
             return httpx.Response(200, json={"version": "0.9.0"})
@@ -65,7 +65,7 @@ def transporte_ollama(contenido=None, caido=False, registro=None):
 def cfg(tmp_path):
     return Config(modo="PAPER", api_key=CLAVE, db_path=str(tmp_path / "bot.sqlite"),
                   modelo_path=str(tmp_path / "no_existe.json"), costo=0.0, deslizamiento=0.0005,
-                  revisar_cada_s=0.05).validar()
+                  revisar_cada_s=0.05, umbral_modelo=-1.0, rsi_sobrecompra=101).validar()
 
 
 def crear_agente(cfg, ollama=None, mexc=None, bd=None):

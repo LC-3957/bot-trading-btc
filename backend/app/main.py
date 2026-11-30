@@ -17,7 +17,8 @@ from fastapi.responses import PlainTextResponse
 
 from . import __version__
 from .agente import Agente
-from .comparacion import comparar
+from .comparacion import comparar_bd
+from .indicadores import series_para_grafica
 from .config import Config, cargar
 from .db import BD, EXPORTABLES
 from .llm import ClienteOllama, OllamaError
@@ -65,7 +66,9 @@ def create_app(cfg: Config | None = None, agente: Agente | None = None) -> FastA
 
     @app.post("/api/control/{accion}", dependencies=auth)
     def control(accion: str):
-        acciones = {"iniciar": agente.iniciar, "pausar": agente.pausar, "detener": agente.detener}
+        acciones = {"iniciar": agente.iniciar, "pausar": agente.pausar, "detener": agente.detener,
+                    "rearmar": lambda: agente.rearmar() and agente.estado,
+                    "bloquear": lambda: agente.bloquear() and agente.estado}
         if accion not in acciones:
             raise HTTPException(status_code=400, detail=f"Acción no válida: {accion}")
         return {"estado": acciones[accion]()}
@@ -144,12 +147,21 @@ def create_app(cfg: Config | None = None, agente: Agente | None = None) -> FastA
 
     @app.get("/api/comparacion", dependencies=auth)
     def comparacion(origen: Origen = "vivo"):
-        return comparar(agente.bd.decisiones_cronologicas(origen), cfg)
+        return comparar_bd(agente.bd, cfg, origen)
 
     @app.get("/api/grafica", dependencies=auth)
     def grafica(origen: Origen = "vivo", n: int = Query(120, ge=10, le=1000)):
         """Velas guardadas y las órdenes de ese origen, para dibujar precio con marcas de compra y venta."""
-        return {"velas": agente.bd.velas_guardadas(cfg.simbolo, n), "ordenes": agente.bd.ordenes(1000, origen)}
+        velas = agente.bd.velas_guardadas(cfg.simbolo, n)
+        c = agente.cartera if origen == "vivo" else None
+        return {"velas": velas, "ordenes": agente.bd.ordenes(1000, origen), "indicadores": series_para_grafica(velas),
+                "niveles": ({"stop": c.stop, "objetivo": c.objetivo, "entrada": c.precio_entrada}
+                            if c is not None and c.posicion else None)}
+
+    @app.get("/api/bitacora/verificar", dependencies=auth)
+    def verificar_bitacora(origen: Origen = "vivo"):
+        """Recalcula la cadena de hashes: si alguien modificó o borró un registro, lo detecta."""
+        return agente.bd.verificar_bitacora(origen)
 
     @app.get("/api/exportar/{tabla}", dependencies=auth, response_class=PlainTextResponse)
     def exportar(tabla: str, origen: Origen = "vivo"):

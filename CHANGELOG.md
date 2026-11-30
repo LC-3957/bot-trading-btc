@@ -2,6 +2,26 @@
 
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado semántico.
 
+## [0.5.0] - 2026-11-30
+### Agregado
+- Estrategia explícita (`app/estrategia.py`): la señal técnica propone, el LLM confirma o veta y riesgo tiene el veto final. Solo largo.
+- Indicadores (`app/indicadores.py`): RSI y ATR de Wilder, MACD (12, 26, 9), Bandas de Bollinger (20, 2σ) y VWAP (20), probados contra valores de referencia.
+- Stop-loss y take-profit con ATR, salida por tiempo y prioridad SL > TP > tiempo > señal.
+- Tamaño de posición por riesgo fijo (1 %) con tope de 50 % y ½ Kelly sobre el límite inferior de Wilson después de 30 operaciones.
+- Kill switch por drawdown (15 %) o 3 pérdidas seguidas, con rearme manual desde el panel.
+- Métricas (`app/metricas.py`): win rate con IC 95 % de Wilson, expectativa, profit factor, RR neto, acierto de equilibrio y Sharpe.
+- Líneas base en la comparación: cruce SMA10/SMA30 y 1000 simulaciones al azar con p-valor; fila del libro real.
+- El LLM responde con `confianza` (0 a 1); prompt versionado (`PROMPT_VERSION`) guardado en cada decisión.
+- Bitácora encadenada con SHA-256, `GET /api/bitacora/verificar` y exportación CSV.
+- Gráfica de velas con Bollinger, órdenes, niveles SL/entrada/TP y RSI, además de la gráfica de líneas.
+- Avisos de Telegram con stop, objetivo, motivo de salida y resultado.
+- 24 pruebas nuevas (83 en total).
+
+### Cambiado
+- `COSTO` por defecto es 0.001 (0.1 %).
+- El informe tiene 13 secciones (estrategia, modelos, reentrenamiento, indicadores, riesgo, bitácora) y conserva tus conclusiones al regenerarse.
+- Una posición abierta de versiones anteriores recibe SL/TP automáticamente en el siguiente ciclo.
+
 ## [0.4.0] - 2026-11-26
 ### Agregado
 - Avisos por Telegram (`app/telegram.py`): cuando el agente decide COMPRAR o VENDER en vivo, manda un mensaje con la acción, el monto a invertir en USDT, la cantidad de BTC, el precio, el pronóstico del MLP y la justificación del LLM.

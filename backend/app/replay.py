@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .agente import Agente
-from .comparacion import a_markdown, comparar
+from .comparacion import a_markdown, comparar_bd
 from .config import RAIZ, cargar
 from .db import BD
 from .llm import ClienteOllama
@@ -47,9 +47,9 @@ def correr(cfg, mercado_real: ClienteMEXC, llm: ClienteOllama, predictor, bd: BD
         reglas = mercado_real.reglas(cfg.simbolo)
     except Exception:
         reglas = ReglasPar()
-    candidatas = [i for i, v in enumerate(historial) if v.fecha >= desde and i + 1 < len(historial) and i >= 25]
+    candidatas = [i for i, v in enumerate(historial) if v.fecha >= desde and i + 1 < len(historial) and i >= 35]
     if not candidatas:
-        raise ValueError(f"No hay velas desde {desde} con historia suficiente (se requieren 25 previas y 1 posterior).")
+        raise ValueError(f"No hay velas desde {desde} con historia suficiente (se requieren 35 previas y 1 posterior).")
     if reiniciar:
         bd.borrar_origen("replay")
     reloj = {"t": 0}
@@ -62,7 +62,7 @@ def correr(cfg, mercado_real: ClienteMEXC, llm: ClienteOllama, predictor, bd: BD
               f"{r.get('accion_final', r['resultado'])} ({r.get('motivo', '')})")
         if pausa_s:
             time.sleep(pausa_s)
-    return comparar(bd.decisiones_cronologicas("replay"), cfg, reglas=reglas)
+    return comparar_bd(bd, cfg, "replay", reglas=reglas)
 
 
 def main() -> None:
