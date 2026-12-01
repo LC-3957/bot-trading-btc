@@ -3,17 +3,45 @@
 ![versión](https://img.shields.io/badge/versión-0.5.0-blue) ![modo](https://img.shields.io/badge/modo-Paper-orange) ![licencia](https://img.shields.io/badge/licencia-MIT-green)
 ![CI](https://github.com/LC-3957/bot-trading-btc/actions/workflows/ci.yml/badge.svg)
 
-Agente académico que cada día lee la vela cerrada de **BTC/USDT en MEXC**, calcula un pronóstico con una red neuronal (MLP) y le pide a un **LLM que corre en la propia computadora (Ollama)** una propuesta de compra, venta o mantener. La propuesta se valida, pasa por controles de riesgo fijos y se ejecuta en un **simulador Paper** (sin dinero real).
+Agente académico que cada día lee la vela cerrada de **BTC/USDT en MEXC**, calcula un pronóstico con una red neuronal (MLP) e indicadores técnicos, y arma una señal de compra, venta o mantener. Un **LLM que corre en la propia computadora (Ollama)** confirma o veta esa señal, los controles de riesgo tienen la última palabra y la orden se ejecuta en un **simulador Paper** (sin dinero real), validada en MEXC con órdenes de prueba.
 
 Proyecto final de la práctica de Deep Learning para Finanzas (Prof. Rubén Miguel Rodríguez Rangel), Ingeniería en Inteligencia Artificial, Universidad Iberoamericana León.
 
 > **Aviso:** proyecto académico. No es asesoría financiera. Las órdenes reales están bloqueadas.
 
-![Panel v0.2 (captura con datos simulados)](docs/captura-v0.2.png)
-
 ## Versión
 
 **v0.5.0** (30 de noviembre de 2026): estrategia explícita, stop-loss y take-profit con ATR, tamaño de posición por riesgo, indicadores técnicos, kill switch, líneas base, métricas con intervalo de confianza, bitácora encadenada y gráfica de velas. Ver [CHANGELOG.md](CHANGELOG.md).
+
+## Pantallas (v0.5, datos reales)
+
+**Panel: datos, decisión, posición con SL/TP y kill switch, cuenta MEXC y Telegram**
+
+![Tarjetas del panel](docs/capturas/v0.5/panel_tarjetas.png)
+
+**Gráfica de velas** con Bandas de Bollinger, compras ▲ y ventas ▼, líneas de stop-loss, entrada y take-profit, y RSI(14).
+
+![Gráfica de velas](docs/capturas/v0.5/grafica_velas.png)
+
+**Gráfica de líneas** del precio con las operaciones.
+
+![Gráfica de líneas](docs/capturas/v0.5/grafica_lineas.png)
+
+**Evidencia y comparación contra estrategias simples** (comprar y mantener, señal sin LLM, cruce SMA10/SMA30 y 1000 simulaciones al azar).
+
+![Evidencia y comparación](docs/capturas/v0.5/evidencia_comparacion.png)
+
+**Historial de decisiones** con señal, confianza del LLM y motivo.
+
+![Historial de decisiones](docs/capturas/v0.5/historial_decisiones.png)
+
+**Curva de patrimonio del replay** (21 oct – 14 nov 2026): agente −3.10 % contra −23.96 % de comprar y mantener.
+
+![Curva de patrimonio del replay](docs/capturas/v0.5/curva_patrimonio_replay.png)
+
+**Aviso de Telegram** (mensaje de prueba).
+
+<img src="docs/capturas/v0.5/telegram_prueba.jpg" alt="Mensaje de prueba de Telegram" width="300">
 
 ## Ejecución rápida (Windows)
 
@@ -27,21 +55,81 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\3_evidencia.ps1   # pru
 
 En Mac o Linux, usa los equivalentes de `scripts/mac-linux/` con `bash`.
 
-## Tecnologías aplicadas
+## Tecnologías y versiones
 
-| Capa | Tecnología | Versión |
-|---|---|---|
-| Interfaz | Vue 3 + TypeScript | Vue 3.5, TypeScript 5.9 |
-| Herramienta de compilación | Vite | 7.3 |
-| Backend / API | Python + FastAPI + Uvicorn | Python 3.11 a 3.14, FastAPI 0.121, Uvicorn 0.38 |
-| Validación de datos | Pydantic | 2.12 |
-| Cliente HTTP | HTTPX | 0.28 |
-| LLM local | Ollama + Qwen2.5 7B (configurable) | Ollama 0.x |
-| Modelo de pronóstico | MLP (PyTorch en Colab, inferencia con NumPy) | NumPy 2.3+ |
-| Base de datos | SQLite | incluida en Python |
-| Datos de mercado | API pública spot v3 de MEXC | — |
-| Pruebas | pytest | 8.3 |
-| Integración continua | GitHub Actions | — |
+Versiones exactas usadas en la entrega, tomadas de la computadora donde corre el bot (`pip list`, `npm ls`) y de los notebooks de Colab (`versiones.json`).
+
+### Computadora del bot
+
+| Componente | Versión |
+| --- | --- |
+| Sistema operativo | Windows 11 Home |
+| Procesador | Intel Core Ultra 9 285HX (24 núcleos lógicos) |
+| Memoria | 63.4 GB RAM |
+| GPU (para el LLM local) | NVIDIA GeForce RTX 5080 Laptop, 16 GB |
+| Python | 3.14.3 |
+| Node.js | 26.13.1 |
+| npm | 11.20.0 |
+| Ollama | 0.40.18 |
+| Modelo LLM local | `qwen2.5:7b` (Qwen2.5 7B) |
+| Git | 2.54.0 |
+
+### Backend (Python, `backend/.venv`)
+
+| Paquete | Para qué se usa | Versión |
+| --- | --- | --- |
+| FastAPI | API REST del bot | 0.121.3 |
+| Starlette | Base de FastAPI | 0.50.0 |
+| Uvicorn | Servidor ASGI | 0.38.0 |
+| Pydantic | Validación de datos y del JSON del LLM | 2.12.5 |
+| pydantic_core | Núcleo de Pydantic | 2.41.5 |
+| HTTPX | Cliente HTTP para MEXC, Ollama y Telegram | 0.28.1 |
+| httpcore | Base de HTTPX | 1.0.9 |
+| NumPy | Inferencia del MLP e indicadores | 2.5.5 |
+| python-dotenv | Lectura del `.env` | 1.2.1 |
+| pytest | 83 pruebas automáticas | 8.4.2 |
+| SQLite | Base de datos y bitácora | incluida en Python 3.14.3 |
+| anyio · h11 · idna · certifi · click · colorama · annotated-types · annotated-doc · typing_extensions · typing-inspection · packaging · pluggy · iniconfig · Pygments | Dependencias de los paquetes anteriores | 4.16.0 · 0.16.0 · 3.20 · 2026.11.20 · 8.5.1 · 0.4.6 · 0.8.0 · 0.0.7 · 4.16.0 · 0.4.5 · 26.4 · 1.7.0 · 2.3.1 · 2.21.0 |
+| pip | Instalador de paquetes | 26.3 |
+
+### Frontend (`frontend/`)
+
+| Paquete | Para qué se usa | Versión |
+| --- | --- | --- |
+| Vue | Interfaz del panel | 3.5.45 |
+| TypeScript | Tipado del panel | 5.9.3 |
+| vue-tsc | Revisión de tipos en el build | 3.3.14 |
+| Vite | Servidor de desarrollo y build | 7.3.8 |
+| @vitejs/plugin-vue | Soporte de Vue en Vite | 6.0.11 |
+| @vue/tsconfig | Configuración base de TypeScript | 0.9.1 |
+| @types/node | Tipos de Node para la configuración | 22.20.5 |
+
+Las gráficas de velas y de líneas están hechas a mano en SVG, sin librerías de gráficas.
+
+### Deep Learning (Google Colab, avances 1 y 2)
+
+| Uso | Tecnología | Versión |
+| --- | --- | --- |
+| Lenguaje | Python | 3.13.16 |
+| Deep Learning (MLP16, LSTM32) | PyTorch | 2.14.1+cu130 (avance 2) · 2.11.0+cu130 (avance 1) |
+| GPU | NVIDIA Tesla T4 (15 GB), CUDA 13.0, driver 580.82.07 | — |
+| Arreglos numéricos | NumPy | 2.4.6 |
+| Tablas de datos | pandas | 2.2.3 |
+| ML clásico, escalado y métricas | scikit-learn | 1.6.1 |
+| Datos históricos de BTC-USD | yfinance | 0.2.66 |
+| Gráficas y pruebas estadísticas | matplotlib, SciPy | las preinstaladas en Colab |
+| Guardar el escalador | joblib | la preinstalada en Colab |
+| Reproducibilidad | Semilla fija | 42 |
+
+El MLP entrenado se exporta a `models/modelo_mlp.json` y el bot lo ejecuta con NumPy, así que en la computadora del bot no se necesita PyTorch ni GPU.
+
+### Servicios externos
+
+| Servicio | Uso | Versión |
+| --- | --- | --- |
+| MEXC | Velas públicas (`/api/v3/klines`), cuenta spot y órdenes de prueba (`/api/v3/order/test`) | API spot v3 |
+| Telegram Bot API | Avisos de compra y venta | — |
+| GitHub Actions | Pruebas, build y revisión de tipos en cada push | — |
 
 ## Arquitectura
 
@@ -98,7 +186,7 @@ flowchart LR
 
 **Kill switch.** Bloquea las compras si el drawdown llega a `DRAWDOWN_MAX` (15 %) o hay `RACHA_MAX` (3) pérdidas seguidas. No se desbloquea solo: hay que presionar **Rearmar** en el panel. **Activar kill switch** bloquea a mano.
 
-**Reentrenamiento.** El MLP no se reentrena dentro del bot. Se reentrena en Colab cuando su MSE en las últimas 60 velas de MEXC (pestaña "Validación del modelo") sea peor que el del pronóstico cero, o cada 3 meses, y se reemplaza `models/modelo_mlp.json`.
+**Reentrenamiento.** El MLP no se reentrena dentro del bot. Se reentrena en Colab cada 30 días, o antes si el RMSE de los últimos 30 días con datos de MEXC supera en 10 % al del pronóstico cero, y se reemplaza `models/modelo_mlp.json`.
 
 **Prompt versionado.** El prompt lleva versión (`PROMPT_VERSION`, se guarda en cada decisión), temperatura 0 y semilla fija para que sea reproducible.
 
@@ -351,10 +439,13 @@ Para provocar los errores contra MEXC y Ollama reales y guardar la evidencia: `p
 
 ## Próximos pasos
 
-- [ ] Exportar el MLP del avance 2 desde Colab y versionar `models/modelo_mlp.json`.
-- [ ] Correr `scripts\windows\3_evidencia.ps1` y subir la carpeta `docs/` generada.
-- [ ] Agregar capturas del panel en `docs/capturas/` y escribir las conclusiones del informe.
-- [ ] Agregar un proxy con autenticación delante de Ollama.
+- [x] Exportar el MLP del avance 2 desde Colab y versionar `models/modelo_mlp.json`.
+- [x] Correr `scripts\windows\3_evidencia.ps1` y subir la carpeta `docs/` generada.
+- [x] Agregar capturas del panel (`docs/capturas/v0.5/`) y escribir las conclusiones del informe.
+- [ ] Probar la LSTM del avance 2 como modelo del bot.
+- [ ] Agregar un filtro de tendencia para no comprar durante caídas fuertes.
+- [ ] Dejar el bot en vivo varias semanas y comparar con el replay.
+- [ ] Agregar WebSocket con reconexión para el panel (hoy usa sondeo).
 
 ## Autora
 
