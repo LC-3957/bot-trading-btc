@@ -7,7 +7,7 @@
 **Respuesta del agente:**
 
 ```
-{'cartera_antes': {'efectivo': 0.0005716137966373935, 'cantidad': 0.83444194, 'precio_entrada': 59860.425255, 'patrimonio_inicio_dia': 50000.0, 'dia': '2026-11-24', 'posicion': 1}, 'cartera_despues': {'efectivo': 0.0005716137966373935, 'cantidad': 0.83444194, 'precio_entrada': 59860.425255, 'patrimonio_inicio_dia': 50000.0, 'dia': '2026-11-24', 'posicion': 1}, 'ciclo_tras_reinicio': 'vela ya procesada'}
+{'cartera_antes': {'efectivo': 44681.04511380331, 'cantidad': 0.08909987, 'precio_entrada': 59636.913555, 'patrimonio_inicio_dia': 50000.0, 'dia': '2026-11-30', 'stop': 54030.83925963899, 'objetivo': 68046.02499804151, 'fecha_entrada': '2026-12-01', 'costo_entrada': 5.313641244951738, 'pico': 50000.0, 'racha': 0, 'bloqueado': False, 'motivo_bloqueo': '', 'posicion': 1}, 'cartera_despues': {'efectivo': 44681.04511380331, 'cantidad': 0.08909987, 'precio_entrada': 59636.913555, 'patrimonio_inicio_dia': 50000.0, 'dia': '2026-11-30', 'stop': 54030.83925963899, 'objetivo': 68046.02499804151, 'fecha_entrada': '2026-12-01', 'costo_entrada': 5.313641244951738, 'pico': 50000.0, 'racha': 0, 'bloqueado': False, 'motivo_bloqueo': '', 'posicion': 1}, 'ciclo_tras_reinicio': 'vela ya procesada'}
 ```
 
 **Registros en la tabla de errores:**
@@ -16,4 +16,4 @@
 |---|---|---|---|
 | — | — | — | sin registros |
 
-_Generado el 2026-11-25 23:09 UTC con `python -m app.provocar 8`._
+_Generado el 2026-12-01 00:53 UTC con `python -m app.provocar 8`._

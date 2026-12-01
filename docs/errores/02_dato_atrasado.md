@@ -7,13 +7,13 @@
 **Respuesta del agente:**
 
 ```
-{'resultado': 'sin datos válidos', 'error': 'Última vela cerrada (2026-11-24) tiene 23.2 h; máximo permitido 0.01 h.'}
+{'resultado': 'sin datos válidos', 'error': 'Última vela cerrada (2026-11-30) tiene 0.9 h; máximo permitido 0.01 h.'}
 ```
 
 **Registros en la tabla de errores:**
 
 | Hora (UTC) | Etapa | Tipo | Mensaje |
 |---|---|---|---|
-| 2026-11-25T23:09:07+00:00 | datos | DatoAtrasadoError | Última vela cerrada (2026-11-24) tiene 23.2 h; máximo permitido 0.01 h. |
+| 2026-12-01T00:53:16+00:00 | datos | DatoAtrasadoError | Última vela cerrada (2026-11-30) tiene 0.9 h; máximo permitido 0.01 h. |
 
-_Generado el 2026-11-25 23:09 UTC con `python -m app.provocar 2`._
+_Generado el 2026-12-01 00:53 UTC con `python -m app.provocar 2`._

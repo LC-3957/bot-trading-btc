@@ -14,7 +14,7 @@
 
 | Hora (UTC) | Etapa | Tipo | Mensaje |
 |---|---|---|---|
-| 2026-11-25T23:09:13+00:00 | api | Aviso | Clave incorrecta o ausente en X-API-Key |
-| 2026-11-25T23:09:13+00:00 | api | Aviso | Clave incorrecta o ausente en X-API-Key |
+| 2026-12-01T00:53:21+00:00 | api | Aviso | Clave incorrecta o ausente en X-API-Key |
+| 2026-12-01T00:53:21+00:00 | api | Aviso | Clave incorrecta o ausente en X-API-Key |
 
-_Generado el 2026-11-25 23:09 UTC con `python -m app.provocar 5`._
+_Generado el 2026-12-01 00:53 UTC con `python -m app.provocar 5`._

@@ -22,9 +22,9 @@ Evidencia de que la inferencia del LLM ocurre en esta computadora y no en la nub
 | Modelo configurado | qwen2.5:7b |
 | Versión de Ollama | 0.40.18 |
 | Modelo descargado | sí |
-| Tiempo de respuesta (propuesta de prueba) | 5.92 s |
+| Tiempo de respuesta (propuesta de prueba) | 1.28 s |
 | Propuesta de prueba | válida: COMPRAR (confianza 0.85) · «El pronóstico positivo y el RSI dentro de un rango saludable confirman la señal de compra.» |
 
 La propuesta de prueba usa datos ficticios y no se guarda en la base de datos. El prompt solo contiene datos de mercado y de la cartera; ninguna clave.
 
-_Generado el 2026-11-30 23:27 UTC con `python -m app.diagnostico`._
+_Generado el 2026-12-01 00:53 UTC con `python -m app.diagnostico`._

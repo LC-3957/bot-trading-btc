@@ -16,4 +16,4 @@
 |---|---|---|---|
 | — | — | — | sin registros |
 
-_Generado el 2026-11-25 23:09 UTC con `python -m app.provocar 9`._
+_Generado el 2026-12-01 00:53 UTC con `python -m app.provocar 9`._

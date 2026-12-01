@@ -14,6 +14,6 @@
 
 | Hora (UTC) | Etapa | Tipo | Mensaje |
 |---|---|---|---|
-| 2026-11-25T23:09:06+00:00 | datos | MercadoError | MEXC sin respuesta en /api/v3/klines: ConnectError |
+| 2026-12-01T00:53:15+00:00 | datos | MercadoError | MEXC sin respuesta en /api/v3/klines: ConnectError |
 
-_Generado el 2026-11-25 23:09 UTC con `python -m app.provocar 1`._
+_Generado el 2026-12-01 00:53 UTC con `python -m app.provocar 1`._
